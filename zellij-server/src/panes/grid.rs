@@ -3735,13 +3735,19 @@ impl Grid {
             return;
         }
 
-        self.selection.start(*start);
+        self.selection.start_drag(*start);
         self.update_selected_lines(&old_selection, &self.selection.clone());
         self.mark_for_rerender();
     }
     pub fn update_selection(&mut self, to: &Position) {
         let old_selection = self.selection;
-        if &old_selection.end != to {
+        if !self.click.is_double_click() && !self.click.is_triple_click() {
+            self.selection.drag_to(*to);
+            if old_selection != self.selection {
+                self.update_selected_lines(&old_selection, &self.selection.clone());
+                self.mark_for_rerender();
+            }
+        } else if &old_selection.end != to {
             if self.click.is_double_click() {
                 let Some((word_start_position, word_end_position)) = self.word_around_position(&to)
                 else {
@@ -3762,18 +3768,14 @@ impl Grid {
                 let current_selection = self.selection;
                 self.update_selected_lines(&old_selection, &current_selection);
                 self.mark_for_rerender();
-            } else {
-                self.selection.to(*to);
-                self.update_selected_lines(&old_selection, &self.selection.clone());
-                self.mark_for_rerender();
             }
         }
     }
-
     pub fn end_selection(&mut self, end: &Position) {
         if !self.click.is_double_click() && !self.click.is_triple_click() {
             let old_selection = self.selection;
-            self.selection.end(*end);
+            self.selection.drag_to(*end);
+            self.selection.finalize();
             self.update_selected_lines(&old_selection, &self.selection.clone());
         } else {
             // we do this rather than using .end() so that the selection will be marked as inactive

@@ -1797,7 +1797,7 @@ fn copy_selected_text_from_lines_above() {
     let text = grid.get_selected_text();
     assert_eq!(
         text.unwrap(),
-        "eu scelerisque felis imperdiet proin fermentum leo.\nCursus risus at ultrices mi tempus.\nLaoreet id donec ultrices tincidunt arcu non sodales.\nAmet dictum sit amet justo donec enim.\nHac habi"
+        "eu scelerisque felis imperdiet proin fermentum leo.\nCursus risus at ultrices mi tempus.\nLaoreet id donec ultrices tincidunt arcu non sodales.\nAmet dictum sit amet justo donec enim.\nHac habit"
     );
 }
 
@@ -4798,6 +4798,41 @@ fn double_click_selection_moves_with_multiple_scrolls() {
     assert_eq!(grid.selection.end.line.0, initial_end.line.0 + 5);
     assert_eq!(grid.selection.start.column, initial_start.column);
     assert_eq!(grid.selection.end.column, initial_end.column);
+}
+
+#[test]
+fn mouse_drag_selects_the_cells_under_both_endpoints() {
+    for (anchor, head) in [(1, 3), (3, 1)] {
+        let mut grid = create_grid_with_content("abcdef");
+        let start = Position::new(0, anchor);
+        let end = Position::new(0, head);
+        grid.start_selection(&start);
+        grid.update_selection(&end);
+        assert_eq!(grid.get_selected_text().as_deref(), Some("bcd"));
+        for column in 0..6 {
+            assert_eq!(
+                grid.selection.contains(0, column),
+                (1..=3).contains(&column)
+            );
+        }
+        grid.end_selection(&end);
+        assert_eq!(grid.get_selected_text().as_deref(), Some("bcd"));
+    }
+}
+
+#[test]
+fn mouse_drag_can_cross_its_anchor_and_collapse_to_an_empty_selection() {
+    let mut grid = create_grid_with_content("abcdef");
+    let start = Position::new(0, 2);
+    grid.start_selection(&start);
+    grid.update_selection(&Position::new(0, 1));
+    assert_eq!(grid.get_selected_text().as_deref(), Some("bc"));
+    grid.update_selection(&Position::new(0, 4));
+    assert_eq!(grid.get_selected_text().as_deref(), Some("cde"));
+    grid.update_selection(&start);
+    assert_eq!(grid.get_selected_text(), None);
+    grid.end_selection(&start);
+    assert_eq!(grid.get_selected_text(), None);
 }
 
 #[test]

@@ -11,6 +11,7 @@ pub struct Selection {
     active: bool, // used to handle moving the selection up and down
     last_added_word_position: Option<(Position, Position)>, // (start / end)
     last_added_line_index: Option<isize>,
+    drag_anchor: Option<Position>,
 }
 
 impl Default for Selection {
@@ -21,6 +22,7 @@ impl Default for Selection {
             active: false,
             last_added_word_position: None,
             last_added_line_index: None,
+            drag_anchor: None,
         }
     }
 }
@@ -30,6 +32,26 @@ impl Selection {
         self.active = true;
         self.start = start;
         self.end = start;
+        self.drag_anchor = None;
+    }
+
+    pub fn start_drag(&mut self, start: Position) {
+        self.start(start);
+        self.drag_anchor = Some(start);
+    }
+
+    pub fn drag_to(&mut self, head: Position) {
+        let Some(anchor) = self.drag_anchor else {
+            return;
+        };
+        self.start = anchor;
+        self.to(head);
+        // Mouse coordinates name cells; the internal range ends before its last column.
+        if anchor < head {
+            self.end.column.0 = self.end.column.0.saturating_add(1);
+        } else if head < anchor {
+            self.start.column.0 = self.start.column.0.saturating_add(1);
+        }
     }
 
     pub fn to(&mut self, to: Position) {
@@ -43,6 +65,7 @@ impl Selection {
 
     pub fn finalize(&mut self) {
         self.active = false;
+        self.drag_anchor = None;
     }
 
     pub fn set_start_and_end_positions(&mut self, start: Position, end: Position) {
@@ -51,6 +74,7 @@ impl Selection {
         self.end = end;
         self.last_added_word_position = Some((start, end));
         self.last_added_line_index = Some(start.line.0);
+        self.drag_anchor = None;
     }
     pub fn add_word_to_position(&mut self, word_start: Position, word_end: Position) {
         // here we assume word_start is smaller or equal to word_end
@@ -199,6 +223,7 @@ impl Selection {
     pub fn reset(&mut self) {
         self.start = Position::new(0, 0);
         self.end = self.start;
+        self.drag_anchor = None;
     }
 
     pub fn sorted(&self) -> Self {
@@ -213,6 +238,7 @@ impl Selection {
             active: self.active,
             last_added_word_position: self.last_added_word_position,
             last_added_line_index: self.last_added_line_index,
+            drag_anchor: self.drag_anchor,
         }
     }
 
@@ -223,6 +249,9 @@ impl Selection {
 
     pub fn move_up(&mut self, lines: usize) {
         self.start.line.0 -= lines as isize;
+        if let Some(anchor) = &mut self.drag_anchor {
+            anchor.line.0 -= lines as isize;
+        }
         if !self.active {
             self.end.line.0 -= lines as isize;
         }
@@ -230,6 +259,9 @@ impl Selection {
 
     pub fn move_down(&mut self, lines: usize) {
         self.start.line.0 += lines as isize;
+        if let Some(anchor) = &mut self.drag_anchor {
+            anchor.line.0 += lines as isize;
+        }
         if !self.active {
             self.end.line.0 += lines as isize;
         }
@@ -239,6 +271,10 @@ impl Selection {
         self.end.line.0 += offset_y as isize;
         self.start.column.0 += offset_x;
         self.end.column.0 += offset_x;
+        if let Some(anchor) = &mut self.drag_anchor {
+            anchor.line.0 += offset_y as isize;
+            anchor.column.0 += offset_x;
+        }
         self
     }
 
