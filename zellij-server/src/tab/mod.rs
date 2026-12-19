@@ -469,6 +469,8 @@ pub(crate) struct Tab {
     pending_vte_events: HashMap<u32, Vec<VteBytes>>,
     pub selecting_with_mouse_in_pane: Option<PaneId>, // this is only pub for the tests
     pane_being_resized_with_mouse: Option<PaneResizeState>,
+    // The inbox temporarily revealed an otherwise hidden floating layer in this tab.
+    inbox_revealing_floating_layer: Option<PaneId>,
     // the client whose press started the selection, resize or move held above
     mouse_gesture_owner: Option<ClientId>,
     link_handler: Rc<RefCell<LinkHandler>>,
@@ -1377,6 +1379,7 @@ impl Tab {
             connected_clients,
             selecting_with_mouse_in_pane: None,
             pane_being_resized_with_mouse: None,
+            inbox_revealing_floating_layer: None,
             mouse_gesture_owner: None,
             link_handler: Rc::new(RefCell::new(LinkHandler::new())),
             clipboard_provider,
@@ -3730,6 +3733,11 @@ impl Tab {
         blocking_notification: Option<NotificationEnd>,
     ) -> Result<()> {
         let err_context = || format!("failed to create new pane with id {pid:?}");
+        let inbox_reveals_floating_layer = should_focus_pane
+            && !start_suppressed
+            && !self.are_floating_panes_visible()
+            && matches!((&pid, &invoked_with), (PaneId::Plugin(_), Some(Run::Plugin(run)))
+                if crate::screen::is_focused_session_manager(run));
         if should_focus_pane {
             self.show_floating_panes();
         }
@@ -3835,7 +3843,11 @@ impl Tab {
                 floating_pane_coordinates,
                 should_focus_pane,
                 None,
-            )
+            )?;
+            if inbox_reveals_floating_layer && self.floating_panes.panes_contain(&pid) {
+                self.inbox_revealing_floating_layer = Some(pid);
+            }
+            Ok(())
         }
     }
     pub fn new_in_place_pane(
@@ -7327,8 +7339,15 @@ impl Tab {
         }
         let closed_pane = if self.floating_panes.panes_contain(&id) {
             let closed_pane = self.floating_panes.remove_pane(id);
-            if !self.floating_panes.has_selectable_panes() {
+            let closed_revealing_inbox = self.inbox_revealing_floating_layer == Some(id);
+            if closed_revealing_inbox {
+                self.inbox_revealing_floating_layer = None;
+            }
+            let no_selectable_panes = !self.floating_panes.has_selectable_panes();
+            if no_selectable_panes {
                 self.swap_layouts.reset_floating_damage();
+            }
+            if no_selectable_panes || (closed_revealing_inbox && !ignore_suppressed_panes) {
                 self.hide_floating_panes();
             }
             self.set_force_render();
@@ -8578,6 +8597,7 @@ impl Tab {
     }
 
     pub fn hide_floating_panes(&mut self) {
+        self.inbox_revealing_floating_layer = None;
         // this function is to be preferred to directly invoking
         // floating_panes.toggle_show_panes(false)
         if self.floating_panes.fullscreen_is_active() {
@@ -8659,6 +8679,20 @@ impl Tab {
             }
         }
         drop(completion);
+    }
+
+    pub(crate) fn reveal_floating_session_manager(
+        &mut self,
+        plugin_id: u32,
+        client_id: ClientId,
+    ) -> Result<()> {
+        let pane_id = PaneId::Plugin(plugin_id);
+        let was_hidden = !self.are_floating_panes_visible();
+        self.focus_pane_with_id(pane_id, true, false, client_id)?;
+        if was_hidden && self.are_floating_panes_visible() {
+            self.inbox_revealing_floating_layer = Some(pane_id);
+        }
+        Ok(())
     }
 
     pub fn floating_plugin_for_location(&self, location: &str) -> Option<u32> {

@@ -48,6 +48,7 @@ mod hidden_bars;
 mod live_view;
 mod mirror;
 mod popups;
+pub(crate) use popups::is_focused_session_manager;
 
 use log::{debug, warn};
 use zellij_utils::data::{

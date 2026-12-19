@@ -59,6 +59,24 @@ pub fn is_session_manager(run_plugin_or_alias: &RunPluginOrAlias) -> bool {
         .contains(SESSION_MANAGER_PLUGIN_ALIAS)
 }
 
+pub(crate) fn is_focused_session_manager(run: &RunPluginOrAlias) -> bool {
+    if !is_session_manager(run) {
+        return false;
+    }
+    let configuration = match run {
+        RunPluginOrAlias::Alias(alias) => alias.configuration.as_ref().or_else(|| {
+            alias
+                .run_plugin
+                .as_ref()
+                .map(|plugin| &plugin.configuration)
+        }),
+        RunPluginOrAlias::RunPlugin(plugin) => Some(&plugin.configuration),
+    };
+    configuration.is_some_and(|config| {
+        config.inner().get("role").map(String::as_str) == Some(SESSION_MANAGER_ROLE)
+    })
+}
+
 pub fn session_manager_geometry(
     display_cols: usize,
     display_rows: usize,
@@ -1094,7 +1112,7 @@ impl Screen {
         let Ok(tab) = self.get_active_tab_mut(client_id) else {
             return;
         };
-        if let Err(e) = tab.focus_pane_with_id(PaneId::Plugin(plugin_id), true, false, client_id) {
+        if let Err(e) = tab.reveal_floating_session_manager(plugin_id, client_id) {
             log::error!("Failed to show the session manager: {}", e);
             return;
         }

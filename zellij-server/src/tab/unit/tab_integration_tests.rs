@@ -19985,6 +19985,68 @@ fn open_test_session_card(
 }
 
 #[test]
+fn closing_the_inbox_preserves_the_previous_floating_visibility() {
+    let size = Size {
+        cols: 121,
+        rows: 32,
+    };
+    let client_id = 1;
+    let inbox = PaneId::Plugin(7);
+    let unrelated_pane = PaneId::Terminal(2);
+
+    for (initially_visible, manually_reshown, reopened, expected_visible) in [
+        (false, false, false, false),
+        (true, false, false, true),
+        (false, true, false, true),
+        (true, false, true, false),
+    ] {
+        let mut tab = create_new_tab(size, ModeInfo::default());
+        let (plugin_sender, _plugin_receiver) = channels::unbounded();
+        tab.senders
+            .replace_to_plugin(SenderWithContext::new(plugin_sender));
+        tab.new_floating_pane(unrelated_pane, None, None, false, true, None, None)
+            .unwrap();
+        if !initially_visible {
+            tab.hide_floating_panes();
+        }
+
+        let configuration = BTreeMap::from([("role".to_owned(), "manager_focused".to_owned())]);
+        let run = RunPluginOrAlias::from_url("session-manager", &Some(configuration), None, None)
+            .unwrap();
+        tab.new_floating_pane(
+            inbox,
+            None,
+            Some(zellij_utils::input::layout::Run::Plugin(run)),
+            false,
+            true,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(tab.are_floating_panes_visible());
+        assert!(tab.has_plugin(7));
+
+        if reopened {
+            tab.hide_floating_panes();
+            tab.reveal_floating_session_manager(7, client_id).unwrap();
+            assert!(tab.are_floating_panes_visible());
+        }
+
+        if manually_reshown {
+            tab.toggle_floating_panes(Some(client_id), None, None)
+                .unwrap();
+            tab.toggle_floating_panes(Some(client_id), None, None)
+                .unwrap();
+        }
+
+        tab.close_pane(inbox, false, None);
+        assert!(!tab.has_plugin(7));
+        assert!(tab.has_non_suppressed_pane_with_pid(&unrelated_pane));
+        assert_eq!(tab.are_floating_panes_visible(), expected_visible);
+    }
+}
+
+#[test]
 fn moving_onto_a_popup_clears_the_hover_state_underneath() {
     let size = Size {
         cols: 121,
