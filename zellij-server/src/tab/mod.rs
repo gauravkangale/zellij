@@ -3733,11 +3733,11 @@ impl Tab {
         blocking_notification: Option<NotificationEnd>,
     ) -> Result<()> {
         let err_context = || format!("failed to create new pane with id {pid:?}");
-        let inbox_reveals_floating_layer = should_focus_pane
-            && !start_suppressed
-            && !self.are_floating_panes_visible()
-            && matches!((&pid, &invoked_with), (PaneId::Plugin(_), Some(Run::Plugin(run)))
+        let is_focused_inbox =
+            matches!((&pid, &invoked_with), (PaneId::Plugin(_), Some(Run::Plugin(run)))
                 if crate::screen::is_focused_session_manager(run));
+        let inbox_reveals_floating_layer =
+            is_focused_inbox && should_focus_pane && !self.are_floating_panes_visible();
         if should_focus_pane {
             self.show_floating_panes();
         }
@@ -3844,8 +3844,13 @@ impl Tab {
                 should_focus_pane,
                 None,
             )?;
-            if inbox_reveals_floating_layer && self.floating_panes.panes_contain(&pid) {
-                self.inbox_revealing_floating_layer = Some(pid);
+            if should_focus_pane && self.floating_panes.panes_contain(&pid) {
+                if inbox_reveals_floating_layer {
+                    self.inbox_revealing_floating_layer = Some(pid);
+                } else if !is_focused_inbox {
+                    // Focusing another floating pane makes the layer's visibility intentional.
+                    self.inbox_revealing_floating_layer = None;
+                }
             }
             Ok(())
         }

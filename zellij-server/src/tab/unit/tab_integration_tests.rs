@@ -20047,6 +20047,59 @@ fn closing_the_inbox_preserves_the_previous_floating_visibility() {
 }
 
 #[test]
+fn closing_the_inbox_keeps_a_newly_focused_floating_pane_visible() {
+    let size = Size {
+        cols: 121,
+        rows: 32,
+    };
+    let inbox = PaneId::Plugin(7);
+    let terminal = PaneId::Terminal(2);
+    for (should_focus, start_suppressed, expected_visible) in [
+        (true, false, true),
+        (false, false, false),
+        (true, true, false),
+    ] {
+        let mut tab = create_new_tab(size, ModeInfo::default());
+        let (plugin_sender, _plugin_receiver) = channels::unbounded();
+        tab.senders
+            .replace_to_plugin(SenderWithContext::new(plugin_sender));
+        tab.hide_floating_panes();
+
+        let configuration = BTreeMap::from([("role".to_owned(), "manager_focused".to_owned())]);
+        let run = RunPluginOrAlias::from_url("session-manager", &Some(configuration), None, None)
+            .unwrap();
+        tab.new_floating_pane(
+            inbox,
+            None,
+            Some(zellij_utils::input::layout::Run::Plugin(run)),
+            false,
+            true,
+            None,
+            None,
+        )
+        .unwrap();
+
+        tab.new_floating_pane(
+            terminal,
+            None,
+            None,
+            start_suppressed,
+            should_focus,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(tab.are_floating_panes_visible());
+        tab.close_pane(inbox, false, None);
+        assert_eq!(tab.are_floating_panes_visible(), expected_visible);
+        assert_eq!(
+            tab.has_non_suppressed_pane_with_pid(&terminal),
+            !start_suppressed
+        );
+    }
+}
+
+#[test]
 fn moving_onto_a_popup_clears_the_hover_state_underneath() {
     let size = Size {
         cols: 121,
