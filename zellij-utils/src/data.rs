@@ -3733,6 +3733,9 @@ pub struct PaneContents {
 }
 
 fn extract_text_by_columns(line: &str, start_col: usize, end_col: usize) -> String {
+    if start_col >= end_col {
+        return String::new();
+    }
     let mut current_col = 0;
     let mut result = String::new();
     let mut capturing_current = false;
@@ -3744,14 +3747,16 @@ fn extract_text_by_columns(line: &str, start_col: usize, end_col: usize) -> Stri
             }
             continue;
         }
-        capturing_current = current_col >= start_col && current_col < end_col;
         if current_col >= end_col {
             break;
         }
+        // Select any character whose occupied cells overlap the half-open range.
+        let next_col = current_col + char_width;
+        capturing_current = next_col > start_col;
         if capturing_current {
             result.push(ch);
         }
-        current_col += char_width;
+        current_col = next_col;
     }
     result
 }
@@ -6454,6 +6459,29 @@ mod popup_placement_tests {
 #[cfg(test)]
 mod extract_text_cluster_tests {
     use super::*;
+
+    #[test]
+    fn pane_selection_includes_a_wide_character_from_either_cell() {
+        let line = "a界b";
+        for (start, end) in [(1, 2), (2, 3), (1, 3), (3, 2)] {
+            let contents = PaneContents::new(
+                vec![line.to_owned()],
+                Position::new(0, start),
+                Position::new(0, end),
+            );
+            assert_eq!(contents.get_selected_text().as_deref(), Some("界"));
+        }
+    }
+
+    #[test]
+    fn pane_selection_starts_inside_a_wide_character_on_the_first_line() {
+        let contents = PaneContents::new(
+            vec!["a界b".to_owned(), "xyz".to_owned()],
+            Position::new(0, 2),
+            Position::new(1, 1),
+        );
+        assert_eq!(contents.get_selected_text().as_deref(), Some("界b\nx"));
+    }
 
     #[test]
     fn column_extraction_keeps_combining_marks_with_their_base() {
